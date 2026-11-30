@@ -1,5 +1,5 @@
-import { PluginSettingTab, type Notice, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems, redrawKeepFocus } from './license/github-obsidian';
+import { PluginSettingTab, type Notice, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, redrawKeepFocus, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { PRO_AUTO, PRO_OUTPUT, PRO_UI, isPro, proNotice } from './pro';
 import type CraftLinkRepairPlugin from './main';
 import { helloSettingItems } from './hello/settings';
@@ -42,7 +42,7 @@ export class CraftLinkRepairSettingTab extends PluginSettingTab {
 				{ name: 'Date format (Pro)', desc: 'Choose the file name for day links.', control: { type: 'dropdown', key: 'dateFormat', defaultValue: 'YYYY-MM-DD', options: { 'YYYY-MM-DD': 'YYYY-MM-DD', 'YYYY.MM.DD': 'YYYY.MM.DD', 'YYYY/MM/DD': 'YYYY/MM/DD' } } },
 				{ name: 'Repair new exports (Pro)', desc: 'After new source files arrive, create missing copies in this export folder. Existing copies stay intact. Off by default.', control: { type: 'toggle', key: 'automatic', defaultValue: false } },
 			] },
-			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'craft-link-repair', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 	getControlValue(key: string): unknown {
