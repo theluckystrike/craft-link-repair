@@ -1,6 +1,6 @@
 {
 	"name": "craft-link-repair",
-	"version": "1.1.6",
+	"version": "1.1.7",
 	"private": true,
 	"description": "Restore Craft page links from exported note identifiers.",
 	"main": "main.js",
