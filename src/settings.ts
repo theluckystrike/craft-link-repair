@@ -42,7 +42,24 @@ export class CraftLinkRepairSettingTab extends PluginSettingTab {
 				{ name: 'Date format (Pro)', desc: 'Choose the file name for day links.', control: { type: 'dropdown', key: 'dateFormat', defaultValue: 'YYYY-MM-DD', options: { 'YYYY-MM-DD': 'YYYY-MM-DD', 'YYYY.MM.DD': 'YYYY.MM.DD', 'YYYY/MM/DD': 'YYYY/MM/DD' } } },
 				{ name: 'Repair new exports (Pro)', desc: 'After new source files arrive, create missing copies in this export folder. Existing copies stay intact. Off by default.', control: { type: 'toggle', key: 'automatic', defaultValue: false } },
 			] },
-			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'craft-link-repair', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'craft-link-repair',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Repair unlimited Craft export notes without the 10-note free cap',
+							'Save custom output folders, date note folders, and day link date formats',
+							'Automatically repair missing copies when new Craft export files arrive',
+						],
+					});
+				},
+			},
+			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 	getControlValue(key: string): unknown {
