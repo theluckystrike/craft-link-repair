@@ -41,15 +41,19 @@ export default class CraftLinkRepairPlugin extends Plugin {
 	}
 	onunload(): void {
 		this.alive = false;
-		if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
+		if (this.autoTimer !== null) {
+			window.clearTimeout(this.autoTimer);
+			this.autoTimer = null;
+		}
+		this.pro = null;
 		resetPro();
 	}
 	openPreview(): RepairModal { const modal = new RepairModal(this); modal.open(); this.register(() => modal.close()); return modal; }
 	async loadSettings(): Promise<void> {
 		const data = await this.loadData() as unknown;
 		this.settings = normalizeSettings(data);
-		if (data && typeof data === 'object' && 'receipts' in data && data.receipts && typeof data.receipts === 'object') {
-			this.receipts = {};
+		this.receipts = {};
+		if (data && typeof data === 'object' && !Array.isArray(data) && 'receipts' in data && data.receipts && typeof data.receipts === 'object' && !Array.isArray(data.receipts)) {
 			for (const [source, path] of Object.entries(data.receipts)) {
 				if (typeof path === 'string' && source !== path && source.length < 2000 && path.length < 2000) this.receipts[source] = path;
 			}

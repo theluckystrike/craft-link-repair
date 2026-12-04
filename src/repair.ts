@@ -25,13 +25,23 @@ export interface RepairPlan {
 
 /** Accept vault paths. Reject traversal before normalization. */
 export function safePath(value: string, allowEmpty = false): string {
-	if (!value.trim() && allowEmpty) return '';
-	const raw = value.trim().replace(/\\/g, '/');
+	const text = typeof value === 'string' ? value.replace(/^\uFEFF/, '') : '';
+	if (!text.trim() && allowEmpty) return '';
+	const raw = text.trim().replace(/\\/g, '/');
 	if (!raw || raw.startsWith('/') || (raw.includes(':') || [...raw].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) || raw.split('/').some((s) => s === '..' || s === '.' || s.startsWith('.'))) throw new Error('Use a vault folder path without hidden folders or traversal.');
 	return normalizePath(raw);
 }
-export function inside(path: string, folder: string): boolean { return path.startsWith(`${folder}/`); }
-function parent(path: string): string { return path.slice(0, path.lastIndexOf('/')); }
+export function inside(path: string, folder: string): boolean {
+	if (typeof path !== 'string' || typeof folder !== 'string' || !folder) return false;
+	const normPath = path.replace(/\\/g, '/');
+	const normFolder = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+	return normFolder.length > 0 && normPath.startsWith(`${normFolder}/`);
+}
+function parent(path: string): string {
+	const norm = path.replace(/\\/g, '/');
+	const idx = norm.lastIndexOf('/');
+	return idx < 0 ? '' : norm.slice(0, idx);
+}
 function linkPath(path: string): boolean { return !/[[\]#|^\r\n]/.test(path); }
 function issue(source: string, reason: string, url = ''): Issue { return { source, url, reason }; }
 
@@ -46,22 +56,25 @@ function dateTarget(value: string, folder: string, format: string): string | nul
 
 /** Rebase a simple relative Markdown resource without moving the resource file. */
 function rebase(url: string, source: string, destination: string): string {
-	if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url) || parent(source) === parent(destination)) return url;
-	const bits = parent(source).split('/');
+	const srcParent = parent(source);
+	const dstParent = parent(destination);
+	if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url) || srcParent === dstParent) return url;
+	const bits = srcParent ? srcParent.split('/') : [];
 	for (const part of url.split('/')) {
 		if (part === '..') { if (!bits.length) return url; bits.pop(); }
 		else if (part !== '.') bits.push(part);
 	}
-	const from = parent(destination).split('/');
+	const from = dstParent ? dstParent.split('/') : [];
 	while (from.length && bits.length && from[0] === bits[0]) { from.shift(); bits.shift(); }
 	return [...from.map(() => '..'), ...bits].join('/');
 }
 
 /** Front matter, fenced code, code spans, HTML comments and %% comments, left to right. Links there stay as they are. */
 export function protectedSpans(text: string): { index: number; text: string }[] {
+	if (typeof text !== 'string' || !text) return [];
 	// Front matter can only start the text, so it is read first, without the lookbehind (iOS before 16.4 has none).
 	// Group 1 never matches here; it keeps the numbers of the groups that follow (\3 and \4).
-	const frontMatter = /^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[^\n]*(?:\n|$)/.exec(text);
+	const frontMatter = /^\uFEFF?---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[^\n]*(?:\n|$)/.exec(text);
 	const protectedText = /((?!))|(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\3[ \t\r]*(?:\n|$)|(?![\s\S])))|(`+)[^`]*?\4|<!--[\s\S]*?-->|%%[\s\S]*?%%/gm;
 	const spans: { index: number; text: string }[] = frontMatter ? [{ index: 0, text: frontMatter[0] }] : [];
 	protectedText.lastIndex = frontMatter ? frontMatter[0].length : 0;
@@ -71,6 +84,8 @@ export function protectedSpans(text: string): { index: number; text: string }[] 
 
 /** Supported inline links only. Protected text is retained byte for byte. */
 export function convertMarkdown(text: string, source: string, destination: string, map: Map<string, string>, dateFolder = '', dateFormat = 'YYYY-MM-DD'): { text: string; changes: LinkChange[]; issues: Issue[] } {
+	if (typeof text !== 'string' || !text) return { text: typeof text === 'string' ? text : '', changes: [], issues: [] };
+	const idMap = map instanceof Map ? map : new Map<string, string>();
 	const changes: LinkChange[] = [], issues: Issue[] = [];
 	const replace = (part: string): string => part.replace(/(!?)\[((?:\\.|[^\]\\])*)\]\(\s*(<?)([^\s<>)]*)(>?)\s*\)/g, (whole: string, embed: string, label: string, left: string, url: string, right: string, offset: number) => {
 		let escapeCount = 0;
@@ -91,10 +106,10 @@ export function convertMarkdown(text: string, source: string, destination: strin
 				const params = new URLSearchParams(route[1] ?? '');
 				const page = params.get('documentId') ?? params.get('id') ?? params.get('identifier');
 				const block = params.get('blockId');
-				if (route[2] || (block && (page ? block.toLowerCase() !== page.toLowerCase() : !map.has(block.toLowerCase())))) reason = 'Block link needs manual repair';
+				if (route[2] || (block && (page ? block.toLowerCase() !== page.toLowerCase() : !idMap.has(block.toLowerCase())))) reason = 'Block link needs manual repair';
 				else {
 					const id = page ?? block;
-					target = id ? map.get(id.toLowerCase()) ?? null : null;
+					target = id ? idMap.get(id.toLowerCase()) ?? null : null;
 					reason = id ? 'Missing or ambiguous page identifier' : 'No page identifier';
 				}
 			}
@@ -120,10 +135,14 @@ export function planRepair(files: SourceFile[], options: RepairOptions): RepairP
 	const dateFormat = options.pro && ['YYYY-MM-DD', 'YYYY.MM.DD', 'YYYY/MM/DD'].includes(options.dateFormat ?? '') ? options.dateFormat ?? 'YYYY-MM-DD' : 'YYYY-MM-DD';
 	if (outputFolder && (outputFolder === folder || inside(outputFolder, folder) || inside(folder, outputFolder))) throw new Error('The output folder must be separate from the export folder.');
 	const plan: RepairPlan = { folder, copies: [], changes: [], issues: [], blocked: [], skipped: [] };
-	const sources = files.filter((f) => inside(f.path, folder) && !f.path.split('/').some((s) => s.startsWith('.')) && !/\.repaired\.md$/i.test(f.path) && !/\/Craft repair report(?: \d+)?\.md$/i.test(f.path));
+	const normalizedFiles: SourceFile[] = (Array.isArray(files) ? files : [])
+		.filter((f): f is SourceFile => Boolean(f) && typeof f.path === 'string' && typeof f.text === 'string')
+		.map((f) => ({ path: f.path.replace(/\\/g, '/'), text: f.text }));
+	const sources = normalizedFiles.filter((f) => inside(f.path, folder) && !f.path.split('/').some((s) => s.startsWith('.')) && !/\.repaired\.md$/i.test(f.path) && !/\/Craft repair report(?: \d+)?\.md$/i.test(f.path));
 	const notes = sources.filter((f) => /\.md$/i.test(f.path)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 	const outputs = new Map<string, string>();
-	const occupied = new Set((options.occupied ?? []).map((p) => p.toLowerCase()));
+	const occupiedList = Array.isArray(options.occupied) ? options.occupied.filter((p): p is string => typeof p === 'string').map((p) => p.replace(/\\/g, '/')) : [];
+	const occupied = new Set(occupiedList.map((p) => p.toLowerCase()));
 	const used = new Set<string>();
 	for (const note of notes) {
 		const path = normalizePath(outputFolder ? `${outputFolder}/${note.path.slice(folder.length + 1)}` : note.path.replace(/\.md$/i, '.repaired.md'));
@@ -132,7 +151,7 @@ export function planRepair(files: SourceFile[], options: RepairOptions): RepairP
 		used.add(path.toLowerCase());
 		outputs.set(note.path, path);
 		if (occupied.has(path.toLowerCase())) {
-			if (options.receipts?.[note.path] === path && (options.occupied ?? []).includes(path)) plan.skipped.push(note.path);
+			if (options.receipts?.[note.path] === path && occupiedList.includes(path)) plan.skipped.push(note.path);
 			else plan.blocked.push(`Output already exists: ${path}`);
 		}
 	}
@@ -140,8 +159,8 @@ export function planRepair(files: SourceFile[], options: RepairOptions): RepairP
 	const duplicateIds = new Set<string>();
 	for (const info of sources.filter((f) => /\/info\.json$/i.test(f.path)).sort((a, b) => a.path.localeCompare(b.path))) {
 		let data: unknown;
-		try { data = JSON.parse(info.text) as unknown; } catch { plan.issues.push(issue(info.path, 'Invalid info.json')); continue; }
-		const identifier = data && typeof data === 'object' && 'identifier' in data ? data.identifier : null;
+		try { data = JSON.parse(info.text.replace(/^\uFEFF/, '')) as unknown; } catch { plan.issues.push(issue(info.path, 'Invalid info.json')); continue; }
+		const identifier = data && typeof data === 'object' && !Array.isArray(data) && 'identifier' in data ? data.identifier : null;
 		if (typeof identifier !== 'string' || !identifier.trim()) { plan.issues.push(issue(info.path, 'Missing identifier in info.json')); continue; }
 		const siblings = notes.filter((n) => parent(n.path) === parent(info.path));
 		const standard = siblings.find((n) => /\/text\.md$/i.test(n.path));
@@ -168,5 +187,7 @@ export function planRepair(files: SourceFile[], options: RepairOptions): RepairP
 
 export function reportText(plan: RepairPlan, written: string[], failures: string[] = []): string {
 	const line = (s: string) => JSON.stringify(s);
-	return ['# Craft repair report', '', `Export folder: ${line(plan.folder)}`, `Copies written: ${written.length}`, `Links in plan: ${plan.changes.length}`, `Unresolved links and metadata issues: ${plan.issues.length}`, '', '## Written copies', ...written.map((p) => `- ${line(p)}`), '', '## Unresolved links and metadata issues', ...plan.issues.map((i) => `- ${line(i.source)}; ${i.reason} ${line(i.url)}`), '', '## Skipped copies', ...plan.skipped.map((s) => `- ${line(s)}`), '', '## Blocked steps and write failures', ...[...plan.blocked, ...failures].map((s) => `- ${line(s)}`), ''].join('\n');
+	const writtenList = Array.isArray(written) ? written : [];
+	const failureList = Array.isArray(failures) ? failures : [];
+	return ['# Craft repair report', '', `Export folder: ${line(plan.folder)}`, `Copies written: ${writtenList.length}`, `Links in plan: ${plan.changes.length}`, `Unresolved links and metadata issues: ${plan.issues.length}`, '', '## Written copies', ...writtenList.map((p) => `- ${line(p)}`), '', '## Unresolved links and metadata issues', ...plan.issues.map((i) => `- ${line(i.source)}; ${i.reason} ${line(i.url)}`), '', '## Skipped copies', ...plan.skipped.map((s) => `- ${line(s)}`), '', '## Blocked steps and write failures', ...[...plan.blocked, ...failureList].map((s) => `- ${line(s)}`), ''].join('\n');
 }

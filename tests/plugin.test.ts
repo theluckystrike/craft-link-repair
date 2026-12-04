@@ -137,4 +137,15 @@ describe('automatic pass', () => {
 		const { plugin } = setup(); await plugin.onload(); fakePro(true); plugin.settings.automatic = true; plugin.settings.folder = 'Export';
 		plugin.onunload(); expect(await plugin.runAutomatic()).toBeNull();
 	});
+	it('clears timer and pro reference on repeated onunload and rejects array settings', async () => {
+		const { plugin } = setup();
+		await plugin.onload();
+		expect(normalizeSettings(['bad'])).toEqual(DEFAULT_SETTINGS);
+		vi.spyOn(plugin, 'loadData').mockResolvedValue({ receipts: ['not-a-map'] });
+		await plugin.loadSettings();
+		expect(plugin.receipts).toEqual({});
+		plugin.onunload();
+		expect(plugin.pro).toBeNull();
+		expect(() => plugin.onunload()).not.toThrow();
+	});
 });

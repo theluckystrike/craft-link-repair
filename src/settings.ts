@@ -13,7 +13,7 @@ export interface CraftLinkRepairSettings {
 }
 export const DEFAULT_SETTINGS: CraftLinkRepairSettings = { folder: '', outputFolder: '', dateFolder: '', dateFormat: 'YYYY-MM-DD', automatic: false };
 export function normalizeSettings(saved: unknown): CraftLinkRepairSettings {
-	const s = saved && typeof saved === 'object' ? saved as Partial<CraftLinkRepairSettings> : {};
+	const s = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved as Partial<CraftLinkRepairSettings> : {};
 	return {
 		folder: typeof s.folder === 'string' ? s.folder : '',
 		outputFolder: typeof s.outputFolder === 'string' ? s.outputFolder : '',

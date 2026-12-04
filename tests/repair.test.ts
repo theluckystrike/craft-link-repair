@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { safePath, planRepair, convertMarkdown, reportText } from '../src/repair';
+import { safePath, inside, protectedSpans, planRepair, convertMarkdown, reportText } from '../src/repair';
 import { budget } from './time-scale';
 
 const url = 'craftdocs://open?documentId=page';
@@ -64,4 +64,44 @@ describe('Markdown protection', () => {
 		const text = ('```md\n'+link+'\n```\n').repeat(2000);
 		expect(convertMarkdown(text, 'Export/Page.md', 'Export/Page.repaired.md', map).text).toBe(text);
 	}, budget(30000));
+});
+describe('defensive edge cases', () => {
+	it('handles non-string and UTF-8 BOM inputs in safePath and inside', () => {
+		expect(safePath(null as unknown as string, true)).toBe('');
+		expect(() => safePath(undefined as unknown as string)).toThrow();
+		expect(safePath('\uFEFFExport\\Sub')).toBe('Export/Sub');
+		expect(inside('Export\\Sub\\Note.md', 'Export\\Sub\\')).toBe(true);
+		expect(inside(null as unknown as string, 'Export')).toBe(false);
+		expect(inside('Export/Note.md', '')).toBe(false);
+	});
+	it('protects UTF-8 BOM front matter and handles empty or non-string text', () => {
+		expect(protectedSpans(null as unknown as string)).toEqual([]);
+		expect(convertMarkdown(null as unknown as string, 'a.md', 'b.md', map)).toEqual({ text: '', changes: [], issues: [] });
+		const bomFrontMatter = `\uFEFF---\r\nlink: "${url}"\r\n---\r\n${link}`;
+		const out = convertMarkdown(bomFrontMatter, 'Export/Note.md', 'Export/Note.repaired.md', map);
+		expect(out.text).toBe(`\uFEFF---\r\nlink: "${url}"\r\n---\r\n[[Export/Page.repaired|Page]]`);
+		expect(out.changes).toHaveLength(1);
+	});
+	it('rebases relative links cleanly when source or destination is at vault root', () => {
+		const out = convertMarkdown('![Pic](assets/pic.png)', 'Note.md', 'Copies/Note.md', map);
+		expect(out.text).toBe('![Pic](../assets/pic.png)');
+		const toRoot = convertMarkdown('![Pic](assets/pic.png)', 'Export/Note.md', 'Note.md', map);
+		expect(toRoot.text).toBe('![Pic](Export/assets/pic.png)');
+	});
+	it('parses UTF-8 BOM info.json, normalizes Windows paths, and skips malformed entries', () => {
+		const files = [
+			null as unknown as { path: string; text: string },
+			{ path: 'Export\\Page.textbundle\\info.json', text: '\uFEFF{"identifier":"page"}' },
+			{ path: 'Export\\Page.textbundle\\text.md', text: link },
+		];
+		const plan = planRepair(files, { folder: 'Export' });
+		expect(plan.issues).toEqual([]);
+		expect(plan.copies).toHaveLength(1);
+		expect(plan.copies[0]?.text).toBe('[[Export/Page.textbundle/text.repaired|Page]]');
+	});
+	it('handles non-array written and failures lists in reportText', () => {
+		const plan = planRepair([], { folder: 'Export' });
+		const report = reportText(plan, null as unknown as string[], null as unknown as string[]);
+		expect(report).toContain('Copies written: 0');
+	});
 });
